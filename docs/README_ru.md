@@ -1,6 +1,6 @@
 # whatsapp-api-calls-client Library for JavaScript
 
-![](https://img.shields.io/badge/license-CC%20BY--ND%204.0-green)
+![](https://img.shields.io/badge/license-MIT-green)
 
 ## Поддержка
 

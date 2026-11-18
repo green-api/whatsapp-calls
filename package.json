@@ -1,12 +1,28 @@
 {
   "name": "@green-api/whatsapp-api-calls-client-js",
-  "private": true,
   "version": "2.0.0",
+  "description": "Browser library for WhatsApp calls through GREEN-API",
+  "keywords": [
+    "green-api",
+    "whatsapp",
+    "calls",
+    "voip",
+    "webrtc"
+  ],
+  "author": "GREEN-API",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/green-api/whatsapp-calls.git"
+  },
   "type": "module",
   "main": "lib/build.js",
   "types": "lib/index.d.ts",
+  "files": [
+    "lib"
+  ],
   "scripts": {
+    "prepublishOnly": "npm run build",
     "dev": "vite",
     "dev:external": "set VITE_EXTERNAL=true && vite",
     "dev:production": "vite --mode production",
@@ -14,6 +30,7 @@
     "preview": "vite preview --host"
   },
   "devDependencies": {
+    "@microsoft/api-extractor": "^7.60.1",
     "@typescript-eslint/eslint-plugin": "^7.8.0",
     "@typescript-eslint/parser": "^7.8.0",
     "eslint": "^8.57.0",
@@ -26,6 +43,5 @@
     "vite": "^7.3.6",
     "vite-plugin-dts": "^5.1.0",
     "vite-tsconfig-paths": "^5.1.4"
-  },
-  "dependencies": {}
+  }
 }
