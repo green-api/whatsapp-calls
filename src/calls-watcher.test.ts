@@ -5,7 +5,14 @@ import { GreenApiError } from './errors';
 import { CallRecord } from './types';
 
 function rec(callId: string, state: CallRecord['state']): CallRecord {
-  return { callId, state, direction: 'incoming', wid: '79001234567@c.us', leg: 'none', startedAt: 1765864800 };
+  return {
+    callId,
+    state,
+    direction: 'incoming',
+    wid: '79001234567@c.us',
+    leg: 'none',
+    startedAt: 1765864800,
+  };
 }
 
 function queue(snapshots: CallRecord[][]) {
@@ -31,7 +38,10 @@ afterEach(() => vi.useRealTimers());
 
 describe('CallsWatcher', () => {
   it('reports a new call, its change and its end', async () => {
-    const watcher = new CallsWatcher(queue([[rec('A', 'inc-call')], [rec('A', 'on-call')], []]), 1000);
+    const watcher = new CallsWatcher(
+      queue([[rec('A', 'inc-call')], [rec('A', 'on-call')], []]),
+      1000,
+    );
     const events = record(watcher, ['added', 'updated', 'ended']);
 
     await vi.advanceTimersByTimeAsync(2100);
@@ -55,7 +65,9 @@ describe('CallsWatcher', () => {
   });
 
   it('does not ask again while the previous answer is on its way', async () => {
-    const list = vi.fn(() => new Promise<CallRecord[]>((resolve) => setTimeout(() => resolve([]), 3000)));
+    const list = vi.fn(
+      () => new Promise<CallRecord[]>((resolve) => setTimeout(() => resolve([]), 3000)),
+    );
     new CallsWatcher(list, 1000);
 
     await vi.advanceTimersByTimeAsync(2500);
