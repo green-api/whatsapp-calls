@@ -234,6 +234,32 @@ settings, where the key belongs in production. A refusal is a `GreenApiError`: i
 the HTTP status and `reason` is the server's own words (`assistant key is not set`,
 `assistant busy`, the provider's reason…); `message` keeps the 1.0 wording.
 
+### Call center
+
+Several calls at once need the `enableMultiCalls` flag on the instance. Watch the list, and
+sit an operator's tab on one call by its `callId`:
+
+```javascript
+const watcher = client.watchCalls(); // polls callsState every second
+watcher.addEventListener('added', (e) => console.log('new call', e.detail.call));
+watcher.addEventListener('ended', (e) => console.log('call over', e.detail.callId));
+
+const call = client.connectCalls({ callId });
+call.addEventListener('taken', () => console.log('another operator took the call'));
+await call.startBridge({ force: true }); // force takes the sound from another operator
+await client.accept(callId); // every command takes the callId
+
+// Leave the call to the assistant: let go of the sound first.
+await call.stopAudioBridge();
+call.close();
+await client.assistant({ callId });
+```
+
+Each call in `watcher.calls` says who holds its sound in `leg`: `none`, `assistant` or
+`operator`. `startedAt` and `answeredAt` are unix seconds. A tab whose call was taken gets
+`taken` once and does not reconnect. The demo's **Call center** page (`/desk`) is built on
+exactly this.
+
 ## Other examples
 
 - [Vanilla JS](./examples/basic-usage-vanilla-js/) — the same calls without a framework, for

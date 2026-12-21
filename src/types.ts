@@ -30,6 +30,34 @@ export interface CallState {
   videoRequested?: boolean;
 }
 
+export type CallLeg = 'none' | 'assistant' | 'operator';
+
+export type CallDirection = 'incoming' | 'outgoing';
+
+/** One call of the instance, as `callsState` lists it. */
+export interface CallRecord {
+  callId: string;
+  state: Exclude<CallStateKind, 'idle'>;
+  direction: CallDirection;
+  wid: string;
+  /** The peer's phone number when `wid` is a LID and the server could resolve it. */
+  phone?: string;
+  /** Who holds the call's sound: nobody, the voice assistant or an operator's browser. */
+  leg: CallLeg;
+  /** Unix seconds. */
+  startedAt: number;
+  /** Unix seconds; absent until the call is answered. */
+  answeredAt?: number;
+  video?: boolean;
+  videoOrientation?: number;
+  videoRequested?: boolean;
+}
+
+/** `callsState`: the instance state, and with several calls at once their list. */
+export interface InstanceCallsState extends CallState {
+  calls?: CallRecord[];
+}
+
 export interface GreenApiVoipClientOptions {
   idInstance: string;
   apiTokenInstance: string;

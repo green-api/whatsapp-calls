@@ -10,7 +10,7 @@ import { Routes } from 'router/routes';
 import { useLazyGetStateInstanceQuery } from 'services/endpoints';
 import { selectCredentials } from 'store/slices/user-slice';
 import 'styles/components/auth-form.css';
-import { getErrorMessage } from 'utils';
+import { getErrorMessage, normalizeApiUrl } from 'utils';
 
 interface FormValues extends UserCredentials {}
 
@@ -21,7 +21,8 @@ const AuthForm: FC = () => {
   const navigate = useNavigate();
   const [getStateInstance, { isLoading }] = useLazyGetStateInstanceQuery();
 
-  const onSignIn = async (values: FormValues) => {
+  const onSignIn = async (input: FormValues) => {
+    const values = { ...input, apiUrl: normalizeApiUrl(input.apiUrl) };
     const { data, error } = await getStateInstance(values);
 
     if (data) {
