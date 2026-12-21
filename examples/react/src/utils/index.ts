@@ -10,10 +10,11 @@ export const isApiError = (error: unknown): error is ApiErrorResponse => {
 };
 
 export const getErrorMessage = (error: unknown): string | null => {
-  let errorMessage = '';
   if (!error || !isApiError(error)) {
     return null;
   }
+
+  let errorMessage: string;
 
   switch (error.status) {
     case 466:
