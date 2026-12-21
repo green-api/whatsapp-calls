@@ -58,7 +58,11 @@ describe('GreenApiVoipClient', () => {
 
     expect(result).toEqual({ callId: 'C' });
     expect(sent(fetchMock).url).toBe('https://api.test/waInstance1101/callsAssistant/tok');
-    expect(sent(fetchMock).body).toEqual({ provider: 'gemini', apiKey: 'AQ.k', prompt: 'Be brief' });
+    expect(sent(fetchMock).body).toEqual({
+      provider: 'gemini',
+      apiKey: 'AQ.k',
+      prompt: 'Be brief',
+    });
   });
 
   it('turns a refusal into GreenApiError with the reason swcore gave', async () => {
@@ -77,7 +81,9 @@ describe('GreenApiVoipClient', () => {
   it('gives the raw text as the reason when the body is not JSON', async () => {
     respond(502, 'Bad Gateway');
 
-    const error = (await new GreenApiVoipClient(OPTIONS).startVideo().catch((e: unknown) => e)) as GreenApiError;
+    const error = (await new GreenApiVoipClient(OPTIONS)
+      .startVideo()
+      .catch((e: unknown) => e)) as GreenApiError;
 
     expect(error.reason).toBe('Bad Gateway');
   });
@@ -116,13 +122,16 @@ describe('GreenApiVoipClient call center', () => {
     expect(await client().listCalls()).toEqual([]);
   });
 
-  it.each(['accept', 'reject', 'hangUp'] as const)('%s sends the callId it is given', async (method) => {
-    const fetchMock = respond(200, '{"callId":"B"}');
+  it.each(['accept', 'reject', 'hangUp'] as const)(
+    '%s sends the callId it is given',
+    async (method) => {
+      const fetchMock = respond(200, '{"callId":"B"}');
 
-    await client()[method]('B');
+      await client()[method]('B');
 
-    expect(sent(fetchMock).body).toEqual({ callId: 'B' });
-  });
+      expect(sent(fetchMock).body).toEqual({ callId: 'B' });
+    },
+  );
 
   it('accept without a callId sends no body, as before', async () => {
     const fetchMock = respond(200, '{"callId":"C"}');
