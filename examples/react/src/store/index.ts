@@ -3,11 +3,13 @@ import { combineReducers, configureStore } from '@reduxjs/toolkit';
 import { listenerMiddleware } from './auth-middleware';
 import { baseAPI } from 'services/api-service';
 import callReducer from 'store/slices/call-slice';
+import deskReducer from 'store/slices/desk-slice';
 import userReducer from 'store/slices/user-slice';
 
 const rootReducer = combineReducers({
   userReducer,
   callReducer,
+  deskReducer,
   [baseAPI.reducerPath]: baseAPI.reducer,
 });
 

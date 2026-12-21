@@ -64,6 +64,10 @@ export class ReconnectingSocket extends EventTarget {
     this.#socket.send(JSON.stringify(data));
   }
 
+  public get open(): boolean {
+    return this.#socket?.readyState === WebSocket.OPEN;
+  }
+
   /** The server refused: the socket is closed and will not reconnect until a new one is made. */
   public get refused(): boolean {
     return this.#refusedByServer;

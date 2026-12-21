@@ -97,3 +97,21 @@ export class WorkerInterval {
     this.worker.terminate();
   }
 }
+
+/** Time since a unix-seconds moment, as `mm:ss` or `h:mm:ss` once past an hour. */
+export const elapsedSince = (startedAtSec: number, nowMs: number): string => {
+  const total = Math.max(0, Math.floor((nowMs - startedAtSec * 1000) / 1000));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  const mmss = `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
+
+  return hours > 0 ? `${hours}:${mmss}` : mmss;
+};
+
+/** An API address typed without a scheme would become a path on this site: give it https. */
+export const normalizeApiUrl = (value: string): string => {
+  const trimmed = value.trim().replace(/\/+$/, '');
+
+  return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+};

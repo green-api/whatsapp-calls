@@ -1,4 +1,4 @@
-# whatsapp-api-calls-client Library for JavaScript
+# @green-api/whatsapp-calls — WhatsApp calls for JavaScript
 
 [![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
@@ -17,9 +17,10 @@
 - [Документация на русском языке](./docs/README_ru.md)
 
 This library lets a JavaScript or TypeScript application place and receive WhatsApp voice
-calls through the API service [green-api.com](https://green-api.com/en/). It talks to the
+and video calls through the API service [green-api.com](https://green-api.com/en/). It talks to the
 calls API over a WebSocket and carries the audio over WebRTC, so it runs in the browser with
-nothing to install alongside it. To use it you need an `ID_INSTANCE` and an
+nothing to install alongside it. A call can be handed to a voice assistant, and several calls
+at once can be shared out between operators in call center mode. To use it you need an `ID_INSTANCE` and an
 `API_TOKEN_INSTANCE` from the [control panel](https://console.green-api.com). The library is
 free for developers.
 
@@ -42,6 +43,12 @@ It covers what a calls application actually has to do:
   directions, microphone mute, hang up.
 - **Ringing**: a ringback while the far end has not picked up, a ring tone for an incoming
   call, both synthesised — no audio files.
+- **Video**: a video call from the start, an audio call turned into video, answering the
+  peer's request for video, our own camera in the corner, the peer's picture turned upright.
+- **The voice assistant**: hand it a call and take the call back, provider settings in a
+  panel in the header.
+- **Call center** (`/desk`): a queue of every call of the instance, a panel for our own call,
+  answering the longest waiting call, taking a line over from another operator.
 - **Connection state**, including a reconnect in the middle of a call.
 
 ### Running it
@@ -71,6 +78,9 @@ The parts worth reading first, in the order a call goes through them:
 | `src/pages/call.tsx` | The call screen: peer, timer, meters, mute, hang up |
 | `src/hooks/useVoip.ts` | Streams and the audio elements that play them, wired in both directions |
 | `src/voip/ringing.ts` | The ringback and ring tones |
+| `src/components/call-video.tsx` | The peer's video, turned upright, and our own camera |
+| `src/voip/desk.ts` | Call center: polling the calls, our own call, take-over, hand-off to the assistant |
+| `src/pages/desk.tsx` | The call center page: the queue, filters, the panel for our own call |
 
 Three things in there are not obvious from the API, and each one is a silent failure if you
 get it wrong:
@@ -213,7 +223,7 @@ calls.addEventListener('camera-unavailable', (event) => {
 ```
 
 The bridge always offers a video transceiver, so the camera comes and goes without a new
-offer, and the camera light goes out when it is off. `calls.state.video` says whether the call
+offer, and the camera light goes out when it is off. `setCamera` needs a running bridge. `calls.state.video` says whether the call
 carries video; `calls.state.videoOrientation` is how many quarter turns counterclockwise to
 rotate the peer's picture to show it upright (on an odd turn width and height swap places).
 Both fields are absent on audio calls.
@@ -230,9 +240,40 @@ await calls.startBridge();
 ```
 
 A ringing call is answered by the assistant. Empty fields are taken from the instance
-settings, where the key belongs in production. A refusal is a `GreenApiError`: its `status` is
-the HTTP status and `reason` is the server's own words (`assistant key is not set`,
-`assistant busy`, the provider's reason…); `message` keeps the 1.0 wording.
+settings, where the key belongs in production.
+
+### Errors
+
+A refusal from the server is a `GreenApiError`: `status` is the HTTP status, `reason` is the
+server's own words (`assistant key is not set`, `assistant busy`, the provider's reason…) and
+`method` is the method that was refused. `message` keeps the 1.0 wording.
+
+### Call center
+
+Several calls at once need the `enableMultiCalls` flag on the instance. Watch the list, and
+sit an operator's tab on one call by its `callId`:
+
+```javascript
+const watcher = client.watchCalls(); // polls callsState every second
+watcher.addEventListener('added', (e) => console.log('new call', e.detail.call));
+watcher.addEventListener('ended', (e) => console.log('call over', e.detail.callId));
+
+const call = client.connectCalls({ callId });
+call.addEventListener('taken', () => console.log('another operator took the call'));
+await call.startBridge({ force: true }); // force takes the sound from another operator
+await client.accept(callId); // every command takes the callId
+
+// Leave the call to the assistant: let go of the sound first.
+await call.stopAudioBridge();
+call.close();
+await client.assistant({ callId });
+```
+
+Each call in `watcher.calls` says who holds its sound in `leg`: `none`, `assistant` or
+`operator`. `startedAt` and `answeredAt` are unix seconds. When `wid` is a LID and the server could
+resolve the number, it comes in `phone`. A tab whose call was taken gets `taken` once and does
+not reconnect. A 403 stops the polling (`error` with `stopped: true`), a 5xx does not. The demo's **Call center** page (`/desk`) is built on
+exactly this.
 
 ## Other examples
 

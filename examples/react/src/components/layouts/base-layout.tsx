@@ -2,7 +2,7 @@ import { FC, useEffect, useState } from 'react';
 
 import { CallInfo, CallState } from '@green-api/whatsapp-calls';
 import { Layout } from 'antd';
-import { Outlet, useNavigate } from 'react-router-dom';
+import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 
 import Header from 'components/header';
 import IncomingCall from 'components/incoming-call';
@@ -19,6 +19,8 @@ const BaseLayout: FC = () => {
   const isAuth = useAppSelector(selectAuth);
 
   const navigate = useNavigate();
+  // The call center shows every ringing call as a card of its own; the popup would cover them.
+  const onDesk = useLocation().pathname === Routes.DESK;
 
   const { setHasActiveCall } = useActions();
   const connection = useCallsConnection();
@@ -113,7 +115,7 @@ const BaseLayout: FC = () => {
       <Layout.Content>
         <Outlet />
       </Layout.Content>
-      {incoming && (
+      {incoming && !onDesk && (
         <IncomingCall
           info={incoming}
           video={incomingVideo}
