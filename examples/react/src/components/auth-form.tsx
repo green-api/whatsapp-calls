@@ -12,7 +12,7 @@ import { selectCredentials } from 'store/slices/user-slice';
 import 'styles/components/auth-form.css';
 import { getErrorMessage, normalizeApiUrl } from 'utils';
 
-interface FormValues extends UserCredentials {}
+type FormValues = UserCredentials;
 
 const AuthForm: FC = () => {
   const [form] = Form.useForm<FormValues>();

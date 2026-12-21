@@ -150,12 +150,14 @@ export class CallsConnection extends EventTarget {
     }
     return new Promise<void>((resolve, reject) => {
       this.#pendingBridge = { resolve, reject };
-      this.#startBridgeInternal(Boolean(options.video), Boolean(options.force)).catch((error: unknown) => {
-        if (!this.#pendingBridge) return;
-        this.#pendingBridge = null;
-        this.#teardownBridge(false);
-        reject(error instanceof Error ? error : new Error(String(error)));
-      });
+      this.#startBridgeInternal(Boolean(options.video), Boolean(options.force)).catch(
+        (error: unknown) => {
+          if (!this.#pendingBridge) return;
+          this.#pendingBridge = null;
+          this.#teardownBridge(false);
+          reject(error instanceof Error ? error : new Error(String(error)));
+        },
+      );
     });
   }
 
@@ -448,7 +450,9 @@ export class CallsConnection extends EventTarget {
 /** H.264 first: the server relays it to WhatsApp without transcoding. */
 function preferH264(transceiver: RTCRtpTransceiver): void {
   const codecs =
-    typeof RTCRtpReceiver !== 'undefined' ? RTCRtpReceiver.getCapabilities?.('video')?.codecs : undefined;
+    typeof RTCRtpReceiver !== 'undefined'
+      ? RTCRtpReceiver.getCapabilities?.('video')?.codecs
+      : undefined;
   if (!codecs || !transceiver.setCodecPreferences) return;
   const h264 = codecs.filter((codec) => codec.mimeType.toLowerCase() === 'video/h264');
   if (h264.length) {

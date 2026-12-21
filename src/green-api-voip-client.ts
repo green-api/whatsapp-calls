@@ -78,7 +78,9 @@ export class GreenApiVoipClient {
    * assistant. Close the browser bridge first (`stopAudioBridge`): while the browser holds the
    * call's sound the server refuses with 409.
    */
-  public assistant(overrides: AssistantOverrides & { callId?: string } = {}): Promise<{ callId: string }> {
+  public assistant(
+    overrides: AssistantOverrides & { callId?: string } = {},
+  ): Promise<{ callId: string }> {
     const body = Object.fromEntries(
       Object.entries(overrides).filter(([, value]) => typeof value === 'string' && value !== ''),
     );
