@@ -108,21 +108,30 @@ class FakeSocket extends EventTarget {
 }
 
 const OPTIONS = { idInstance: '1101', apiTokenInstance: 't', apiUrl: 'https://api.test' };
-const TALKING = { type: 'state', state: { state: 'on-call', info: { id: 'C', wid: 'w', name: '' } } };
+const TALKING = {
+  type: 'state',
+  state: { state: 'on-call', info: { id: 'C', wid: 'w', name: '' } },
+};
 
 let getUserMedia: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
   getUserMedia = vi.fn(
     async (c: { audio?: boolean; video?: boolean }) =>
-      new FakeStream([...(c.audio ? [new FakeTrack('audio')] : []), ...(c.video ? [new FakeTrack('video')] : [])]),
+      new FakeStream([
+        ...(c.audio ? [new FakeTrack('audio')] : []),
+        ...(c.video ? [new FakeTrack('video')] : []),
+      ]),
   );
   FakeSocket.instances = [];
   FakeSocket.autoOpen = true;
   vi.stubGlobal('WebSocket', FakeSocket);
   vi.stubGlobal('RTCPeerConnection', FakePeer);
   vi.stubGlobal('navigator', { mediaDevices: { getUserMedia } });
-  vi.stubGlobal('fetch', vi.fn(async () => new Response('[]', { status: 200 })));
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response('[]', { status: 200 })),
+  );
 });
 
 afterEach(() => vi.unstubAllGlobals());
@@ -184,7 +193,9 @@ describe('CallsConnection video', () => {
 
     await connection.setCamera(true);
 
-    expect(videoTransceiver().sender.replaceTrack).toHaveBeenCalledWith(expect.objectContaining({ kind: 'video' }));
+    expect(videoTransceiver().sender.replaceTrack).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'video' }),
+    );
     expect(FakePeer.last.offers).toBe(1);
     expect(connection.cameraOn).toBe(true);
   });
@@ -227,8 +238,12 @@ describe('CallsConnection video', () => {
     const video = new FakeStream([new FakeTrack('video')]);
     const sound = new FakeStream([new FakeTrack('audio')]);
 
-    FakePeer.last.dispatchEvent(Object.assign(new Event('track'), { track: new FakeTrack('video'), streams: [video] }));
-    FakePeer.last.dispatchEvent(Object.assign(new Event('track'), { track: new FakeTrack('audio'), streams: [sound] }));
+    FakePeer.last.dispatchEvent(
+      Object.assign(new Event('track'), { track: new FakeTrack('video'), streams: [video] }),
+    );
+    FakePeer.last.dispatchEvent(
+      Object.assign(new Event('track'), { track: new FakeTrack('audio'), streams: [sound] }),
+    );
 
     expect(videos).toEqual([video]);
     expect(sounds).toEqual([sound]);
@@ -241,9 +256,12 @@ describe('CallsConnection video', () => {
 
     old.readyState = 3;
     old.dispatchEvent(Object.assign(new Event('close'), { code: 1006, reason: '' }));
-    await vi.waitFor(() => expect(FakeSocket.last !== old && FakeSocket.last.readyState === 1).toBe(true), {
-      timeout: 3000,
-    });
+    await vi.waitFor(
+      () => expect(FakeSocket.last !== old && FakeSocket.last.readyState === 1).toBe(true),
+      {
+        timeout: 3000,
+      },
+    );
     FakeSocket.last.receive(TALKING);
     await vi.waitFor(() => expect(FakePeer.last).not.toBe(firstPeer));
     await answerOffer();
