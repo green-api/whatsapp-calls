@@ -1,3 +1,17 @@
+/**
+ * Settings for the voice assistant on top of the instance settings. An empty or missing field
+ * means "take it from the instance settings".
+ */
+export declare interface AssistantOverrides {
+    apiKey?: string;
+    provider?: string;
+    baseUrl?: string;
+    model?: string;
+    voice?: string;
+    prompt?: string;
+    folderId?: string;
+}
+
 export declare interface CallInfo {
     id: string;
     wid: string;
@@ -17,7 +31,19 @@ export declare class CallsConnection extends EventTarget {
     get state(): CallState | null;
     /** Whether a WebRTC bridge is up right now (not merely an active call on the server). */
     get hasAudioBridge(): boolean;
+    /** Whether our camera is being sent right now. */
+    get cameraOn(): boolean;
     startAudioBridge(): Promise<void>;
+    /** Raises the WebRTC bridge for the current call; `video` sends the camera from the start. */
+    startBridge(options?: {
+        video?: boolean;
+    }): Promise<void>;
+    /**
+     * Turns our camera on or off in the running bridge, without renegotiating: the video
+     * transceiver is always there, the camera only fills its sender. Off stops the camera, so
+     * its light goes out. Telling the server is the caller's job (`startVideo` / `stopVideo`).
+     */
+    setCamera(on: boolean): Promise<void>;
     stopAudioBridge(): Promise<void>;
     close(): void;
 }
@@ -48,6 +74,12 @@ export declare interface CallsConnectionEventMap {
     }>;
     'local-stream-ready': CustomEvent<MediaStream>;
     'remote-stream-ready': CustomEvent<MediaStream>;
+    /** The peer's video, when a video track arrives. Rotate it by `state.videoOrientation`. */
+    'remote-video': CustomEvent<MediaStream>;
+    /** The camera could not be opened; the call goes on with sound only. */
+    'camera-unavailable': CustomEvent<{
+        message: string;
+    }>;
     error: CustomEvent<{
         message: string;
     }>;
@@ -65,9 +97,37 @@ export declare interface CallState {
      * recognise as it came.
      */
     reason?: string;
+    /** The call carries video right now. Absent on audio calls, exactly as in 1.0. */
+    video?: boolean;
+    /** Counterclockwise quarter turns (0..3) that put the peer's video upright; set with `video`. */
+    videoOrientation?: number;
+    /**
+     * The peer asked to switch the call to video and waits for an answer: put the camera into
+     * the bridge and call `acceptVideo()`. The peer sends no video meanwhile, so `video` stays
+     * unset. Absent when nobody asks.
+     */
+    videoRequested?: boolean;
 }
 
 export declare type CallStateKind = 'idle' | 'inc-call' | 'out-call' | 'on-call';
+
+export declare interface DialOptions {
+    /** Place a video call. Needs video in the instance tariff (`enableVideo`). */
+    video?: boolean;
+}
+
+/**
+ * A refused REST call. `message` keeps the 1.0 wording (`<method> failed: <status> <text>`),
+ * so code that read it goes on working; `reason` is what the server actually said.
+ */
+export declare class GreenApiError extends Error {
+    readonly method: string;
+    readonly status: number;
+    readonly body: string;
+    constructor(method: string, status: number, body: string);
+    /** The `message` of the server's JSON answer, or the answer itself when it is not JSON. */
+    get reason(): string;
+}
 
 declare class GreenApiRestClient {
     #private;
@@ -87,10 +147,24 @@ export declare class GreenApiVoipClient {
     constructor(options: GreenApiVoipClientOptions);
     getCallState(): Promise<CallState>;
     getIceServers(): Promise<RTCIceServer[]>;
-    dial(target: string): Promise<void>;
+    dial(target: string, options?: DialOptions): Promise<void>;
     accept(): Promise<void>;
     reject(): Promise<void>;
     hangUp(): Promise<void>;
+    /** Turns our camera on: the audio call becomes a video call. Put the camera into the bridge first (`CallsConnection.setCamera`). */
+    startVideo(): Promise<void>;
+    /** Accepts the peer's switch to video. */
+    acceptVideo(): Promise<void>;
+    /** Turns our camera off; the sound and the peer's video go on. */
+    stopVideo(): Promise<void>;
+    /**
+     * Hands the current call to the voice assistant. A ringing call is answered by the
+     * assistant. Close the browser bridge first (`stopAudioBridge`): while the browser holds the
+     * call's sound the server refuses with 409.
+     */
+    assistant(overrides?: AssistantOverrides): Promise<{
+        callId: string;
+    }>;
     connectCalls(): CallsConnection;
 }
 

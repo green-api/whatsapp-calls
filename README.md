@@ -93,11 +93,11 @@ get it wrong:
 The library works both in a bundled app and in a plain browser page.
 
 ```shell
-npm i @green-api/whatsapp-api-calls-client-js
+npm i @green-api/whatsapp-calls
 ```
 
 ```javascript
-import { GreenApiVoipClient } from '@green-api/whatsapp-api-calls-client-js';
+import { GreenApiVoipClient } from '@green-api/whatsapp-calls';
 ```
 
 ## Using it
@@ -109,7 +109,7 @@ reports the call state, announces incoming calls, and carries the WebRTC audio.
 ### Opening the connection
 
 ```javascript
-import { GreenApiVoipClient } from '@green-api/whatsapp-api-calls-client-js';
+import { GreenApiVoipClient } from '@green-api/whatsapp-calls';
 
 const client = new GreenApiVoipClient({
   idInstance: 'your-id-instance',
@@ -177,6 +177,62 @@ calls.addEventListener('end-call', (event) => {
 
 The library tears the audio bridge down itself when a call ends. `calls.close()` stops the
 bridge and closes the socket when you are done with calls altogether.
+
+### Video
+
+Video needs it in the instance tariff (`enableVideo`); without it the video methods are refused
+with 403 `video calls are not included in the instance tariff`.
+
+```javascript
+// A video call: the camera goes out from the start.
+await client.dial('79991234567', { video: true });
+await calls.startBridge({ video: true });
+
+// An audio call that becomes a video call: the camera first, then the server — the server asks
+// the browser for a keyframe, and only an attached camera can send one.
+await calls.setCamera(true);
+await client.startVideo();
+
+// The peer asks to switch to video (calls.state.videoRequested): accept, and send ours too —
+// accepting only lets the peer's video in, our camera is a separate step.
+await calls.setCamera(true);
+await client.acceptVideo();
+await client.startVideo();
+
+// Our camera off; the sound and the peer's video go on.
+await calls.setCamera(false);
+await client.stopVideo();
+
+calls.addEventListener('remote-video', (event) => {
+  videoElement.srcObject = event.detail;
+});
+calls.addEventListener('camera-unavailable', (event) => {
+  // No permission or no camera: the call goes on with sound only.
+  console.warn(event.detail.message);
+});
+```
+
+The bridge always offers a video transceiver, so the camera comes and goes without a new
+offer, and the camera light goes out when it is off. `calls.state.video` says whether the call
+carries video; `calls.state.videoOrientation` is how many quarter turns counterclockwise to
+rotate the peer's picture to show it upright (on an odd turn width and height swap places).
+Both fields are absent on audio calls.
+
+### The voice assistant
+
+```javascript
+// Let go of the call's sound first: while the browser holds it, the server refuses with 409.
+if (calls.hasAudioBridge) await calls.stopAudioBridge();
+await client.assistant({ provider: 'gemini', voice: 'Kore', prompt: 'Be brief and friendly.' });
+
+// Take the call back: a new bridge takes the sound over from the assistant.
+await calls.startBridge();
+```
+
+A ringing call is answered by the assistant. Empty fields are taken from the instance
+settings, where the key belongs in production. A refusal is a `GreenApiError`: its `status` is
+the HTTP status and `reason` is the server's own words (`assistant key is not set`,
+`assistant busy`, the provider's reason…); `message` keeps the 1.0 wording.
 
 ## Other examples
 

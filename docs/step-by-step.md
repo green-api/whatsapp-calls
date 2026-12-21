@@ -13,7 +13,7 @@
 
 ## Introduction  
 
-If you are reading this, you probably want to know how to integrate voice calls through WhatsApp using the `whatsapp-api-calls-client-js` library. Great! You've come to the right place. In this guide, you'll learn:
+If you are reading this, you probably want to know how to integrate voice calls through WhatsApp using the `@green-api/whatsapp-calls` library. Great! You've come to the right place. In this guide, you'll learn:
 
 * How to start integrating voice calls from scratch.
 * And much more.
@@ -22,7 +22,7 @@ This guide will also cover topics such as common errors and how to resolve them,
 
 ## The free resources to help you understand JavaScript better  
 
-Integrating voice calls is exciting, but there are a few prerequisites. To create an integration using `whatsapp-api-calls-client-js`, you need to have a solid understanding of JavaScript. While it's possible to create an integration with minimal knowledge of JavaScript and programming, trying to do so without a good grasp of the language will only make the process more difficult. You might get stuck on simple tasks, struggle with basic solutions, and end up frustrated. That doesn't sound like fun.  
+Integrating voice calls is exciting, but there are a few prerequisites. To create an integration using `@green-api/whatsapp-calls`, you need to have a solid understanding of JavaScript. While it's possible to create an integration with minimal knowledge of JavaScript and programming, trying to do so without a good grasp of the language will only make the process more difficult. You might get stuck on simple tasks, struggle with basic solutions, and end up frustrated. That doesn't sound like fun.  
 
 If you're not familiar with JavaScript but would like to learn, here are a few resources to get you started:  
 
@@ -300,7 +300,7 @@ In this section, we'll guide you through the process of creating the main file f
 First, let's create a new JavaScript file, `main.js` (or `main.ts` if you're using TypeScript), which will serve as the entry point for our integration.
 
 ```javascript
-import { GreenApiVoipClient } from '@green-api/whatsapp-api-calls-client-js';
+import { GreenApiVoipClient } from '@green-api/whatsapp-calls';
 
 // Replace with your actual instance details
 const client = new GreenApiVoipClient({

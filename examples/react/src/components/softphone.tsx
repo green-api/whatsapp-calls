@@ -1,6 +1,6 @@
 import { FC, useEffect, useMemo, useRef, useState } from 'react';
 
-import { Backspace, Phone } from '@mui/icons-material';
+import { Backspace, Phone, Videocam } from '@mui/icons-material';
 import { Button, Select } from 'antd';
 import { AsYouType, CountryCode } from 'libphonenumber-js';
 import { useNavigate } from 'react-router-dom';
@@ -156,7 +156,7 @@ const Softphone: FC = () => {
   const press = (key: string) => edit((current) => (current + key).slice(0, limit));
   const erase = () => edit((current) => current.slice(0, -1));
 
-  const onCall = async () => {
+  const place = async (video: boolean) => {
     if (!digits || dialling) {
       return;
     }
@@ -165,8 +165,8 @@ const Softphone: FC = () => {
 
     try {
       // Signalling first, bridge second: an offer without a call on the server is refused.
-      await getClient().dial(toDialTarget(addressing, digits));
-      await getConnection()?.startAudioBridge();
+      await getClient().dial(toDialTarget(addressing, digits), { video });
+      await getConnection()?.startBridge({ video });
 
       setHasActiveCall(true);
       navigate(`/call/${credentials.idInstance}`);
@@ -255,35 +255,47 @@ const Softphone: FC = () => {
         ))}
       </div>
 
-      <Button
-        className={`softphone__call ${denied ? 'softphone__call--denied' : ''}`}
-        type="primary"
-        shape="circle"
-        onClick={onCall}
-        loading={dialling}
-        disabled={!digits}
-        aria-label="Call"
-        icon={
-          <>
-            <Phone sx={{ fontSize: 26 }} />
-            {denied && (
-              <svg
-                className="softphone__call-slash"
-                width="40"
-                height="40"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="#ffffff"
-                strokeWidth="2.2"
-                strokeLinecap="round"
-                aria-hidden="true"
-              >
-                <line x1="4" y1="20" x2="20" y2="4" />
-              </svg>
-            )}
-          </>
-        }
-      />
+      <div className="softphone__actions">
+        <Button
+          className={`softphone__call ${denied ? 'softphone__call--denied' : ''}`}
+          type="primary"
+          shape="circle"
+          onClick={() => place(false)}
+          loading={dialling}
+          disabled={!digits}
+          aria-label="Call"
+          icon={
+            <>
+              <Phone sx={{ fontSize: 26 }} />
+              {denied && (
+                <svg
+                  className="softphone__call-slash"
+                  width="40"
+                  height="40"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="#ffffff"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  aria-hidden="true"
+                >
+                  <line x1="4" y1="20" x2="20" y2="4" />
+                </svg>
+              )}
+            </>
+          }
+        />
+        <Button
+          className="softphone__call"
+          type="primary"
+          shape="circle"
+          onClick={() => place(true)}
+          loading={dialling}
+          disabled={!digits}
+          aria-label="Video call"
+          icon={<Videocam sx={{ fontSize: 26 }} />}
+        />
+      </div>
     </div>
   );
 };

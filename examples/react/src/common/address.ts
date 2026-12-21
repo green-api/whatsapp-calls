@@ -79,16 +79,37 @@ export const formatAddress = (chatId: string): string => {
   return parsePhoneNumberFromString(`+${digits}`)?.formatInternational() ?? `+${digits}`;
 };
 
+/** An address only counts if it has digits: the API returns `id: ""` for a LID-only peer. */
+const dialable = (address?: string): string =>
+  /\d/.test(address ?? '') ? (address as string) : '';
+
 /**
  * Which of a contact's two addresses to use, given the kind currently being dialled.
  *
- * Most contacts have only a number, so LID addressing falls back to it rather than leaving
- * the row undialable: what the dialler then shows is a number, which is also what it dials.
+ * Whichever kind is asked for, a contact that has only the other one is dialled on that:
+ * most contacts have no LID, and a few — reached only through a group — have no number at
+ * all. Falling back beats leaving the row undialable, and beats dialling the empty string.
  */
 export const pickAddress = (
   contact: { id: string; lid?: string },
   addressing: Addressing
-): string => (addressing === LID && contact.lid ? contact.lid : contact.id);
+): string => {
+  const phone = dialable(contact.id);
+  const lid = dialable(contact.lid);
+
+  if (addressing === LID && lid) {
+    return lid;
+  }
+
+  return phone || lid;
+};
+
+/** The address to head a contact with when it has no name. */
+export const primaryAddress = (contact: { id: string; lid?: string }): string =>
+  dialable(contact.id) || dialable(contact.lid);
+
+/** Whether this is an address at all, rather than the empty string the API can return. */
+export const hasAddress = (address?: string): address is string => dialable(address) !== '';
 
 /**
  * The address as the API takes it. A phone goes out bare; the client appends `@c.us`.

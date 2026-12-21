@@ -27,6 +27,10 @@ export interface CallsConnectionEventMap {
   'end-call': CustomEvent<{ reason: 'call-ended' | 'connection-lost'; cause?: string }>;
   'local-stream-ready': CustomEvent<MediaStream>;
   'remote-stream-ready': CustomEvent<MediaStream>;
+  /** The peer's video, when a video track arrives. Rotate it by `state.videoOrientation`. */
+  'remote-video': CustomEvent<MediaStream>;
+  /** The camera could not be opened; the call goes on with sound only. */
+  'camera-unavailable': CustomEvent<{ message: string }>;
   error: CustomEvent<{ message: string }>;
 }
 
@@ -65,6 +69,10 @@ export class CallsConnection extends EventTarget {
   #state: CallState | null = null;
   #peerConnection: RTCPeerConnection | null = null;
   #localStream: MediaStream | null = null;
+  /** Always offered, so the camera can come and go without a new offer. */
+  #videoTransceiver: RTCRtpTransceiver | null = null;
+  /** The camera was on: a bridge raised again after a reconnect brings it back. */
+  #wantCamera = false;
   #pendingRemoteCandidates: RTCIceCandidateInit[] = [];
   #remoteDescriptionSet = false;
   #pendingBridge: { resolve: () => void; reject: (error: Error) => void } | null = null;
@@ -97,19 +105,59 @@ export class CallsConnection extends EventTarget {
     return this.#peerConnection !== null;
   }
 
+  /** Whether our camera is being sent right now. */
+  public get cameraOn(): boolean {
+    return Boolean(this.#videoTransceiver?.sender.track);
+  }
+
   public startAudioBridge(): Promise<void> {
+    return this.startBridge();
+  }
+
+  /** Raises the WebRTC bridge for the current call; `video` sends the camera from the start. */
+  public startBridge(options: { video?: boolean } = {}): Promise<void> {
     if (this.#peerConnection || this.#pendingBridge) {
       return Promise.reject(new Error('Audio bridge already starting or active'));
     }
     return new Promise<void>((resolve, reject) => {
       this.#pendingBridge = { resolve, reject };
-      this.#startAudioBridgeInternal().catch((error: unknown) => {
+      this.#startBridgeInternal(Boolean(options.video)).catch((error: unknown) => {
         if (!this.#pendingBridge) return;
         this.#pendingBridge = null;
         this.#teardownBridge(false);
         reject(error instanceof Error ? error : new Error(String(error)));
       });
     });
+  }
+
+  /**
+   * Turns our camera on or off in the running bridge, without renegotiating: the video
+   * transceiver is always there, the camera only fills its sender. Off stops the camera, so
+   * its light goes out. Telling the server is the caller's job (`startVideo` / `stopVideo`).
+   */
+  public async setCamera(on: boolean): Promise<void> {
+    const sender = this.#videoTransceiver?.sender;
+    if (!sender || !this.#localStream) {
+      throw new Error('No bridge to put the camera on');
+    }
+    this.#wantCamera = on;
+    const current = this.#localStream.getVideoTracks()[0];
+    if (!on) {
+      await sender.replaceTrack(null);
+      if (current) {
+        current.stop();
+        this.#localStream.removeTrack(current);
+      }
+      return;
+    }
+    if (current) {
+      await sender.replaceTrack(current);
+      return;
+    }
+    const camera = (await navigator.mediaDevices.getUserMedia({ video: true })).getVideoTracks()[0];
+    this.#localStream.addTrack(camera);
+    await sender.replaceTrack(camera);
+    this.dispatchEvent(new CustomEvent('local-stream-ready', { detail: this.#localStream }));
   }
 
   public async stopAudioBridge(): Promise<void> {
@@ -123,8 +171,8 @@ export class CallsConnection extends EventTarget {
     this.#socket.close();
   }
 
-  async #startAudioBridgeInternal(): Promise<void> {
-    const localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  async #startBridgeInternal(video: boolean): Promise<void> {
+    const localStream = await this.#openMedia(video);
     this.#localStream = localStream;
     this.dispatchEvent(new CustomEvent('local-stream-ready', { detail: localStream }));
 
@@ -134,21 +182,50 @@ export class CallsConnection extends EventTarget {
     this.#remoteDescriptionSet = false;
     this.#pendingRemoteCandidates = [];
 
-    for (const track of localStream.getTracks()) {
+    for (const track of localStream.getAudioTracks()) {
       pc.addTrack(track, localStream);
     }
+    // The video transceiver is always offered, so the camera can be switched on later without
+    // a new offer; without a camera its sender is simply empty.
+    const camera = localStream.getVideoTracks()[0];
+    this.#videoTransceiver = pc.addTransceiver(camera ?? 'video', {
+      direction: 'sendrecv',
+      streams: [localStream],
+    });
+    preferH264(this.#videoTransceiver);
+    this.#wantCamera = Boolean(camera);
     pc.addEventListener('icecandidate', (event) => {
       if (event.candidate) {
         this.#socket.send({ type: 'ice-candidate', candidate: event.candidate.toJSON() });
       }
     });
     pc.addEventListener('track', (event) => {
-      this.dispatchEvent(new CustomEvent('remote-stream-ready', { detail: event.streams[0] }));
+      const stream = event.streams[0] ?? new MediaStream([event.track]);
+      if (event.track.kind === 'video') {
+        this.dispatchEvent(new CustomEvent('remote-video', { detail: stream }));
+        return;
+      }
+      this.dispatchEvent(new CustomEvent('remote-stream-ready', { detail: stream }));
     });
 
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
     this.#socket.send({ type: 'offer', offer });
+  }
+
+  /** Microphone, plus the camera when asked; a refused camera leaves the call with sound. */
+  async #openMedia(video: boolean): Promise<MediaStream> {
+    if (!video) return navigator.mediaDevices.getUserMedia({ audio: true });
+    try {
+      return await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
+    } catch (error) {
+      this.dispatchEvent(
+        new CustomEvent('camera-unavailable', {
+          detail: { message: error instanceof Error ? error.message : String(error) },
+        }),
+      );
+      return navigator.mediaDevices.getUserMedia({ audio: true });
+    }
   }
 
   #teardownBridge(notifyServer: boolean): void {
@@ -157,6 +234,7 @@ export class CallsConnection extends EventTarget {
     }
     this.#peerConnection?.close();
     this.#peerConnection = null;
+    this.#videoTransceiver = null;
     this.#localStream?.getTracks().forEach((track) => track.stop());
     this.#localStream = null;
     this.#pendingRemoteCandidates = [];
@@ -214,6 +292,7 @@ export class CallsConnection extends EventTarget {
 
     if (prevKind && isCallState(prevKind) && !isCallState(state.state)) {
       this.#resumePending = false;
+      this.#wantCamera = false;
       this.#teardownBridge(true);
       this.dispatchEvent(
         new CustomEvent('end-call', {
@@ -241,7 +320,7 @@ export class CallsConnection extends EventTarget {
 
   async #resumeAudioBridge(): Promise<void> {
     try {
-      await this.startAudioBridge();
+      await this.startBridge({ video: this.#wantCamera });
     } catch (error) {
       this.dispatchEvent(
         new CustomEvent('error', {
@@ -286,5 +365,16 @@ export class CallsConnection extends EventTarget {
     this.#refusalReported = false;
 
     this.dispatchEvent(new CustomEvent('disconnect', { detail: { reason, code, permanent } }));
+  }
+}
+
+/** H.264 first: the server relays it to WhatsApp without transcoding. */
+function preferH264(transceiver: RTCRtpTransceiver): void {
+  const codecs =
+    typeof RTCRtpReceiver !== 'undefined' ? RTCRtpReceiver.getCapabilities?.('video')?.codecs : undefined;
+  if (!codecs || !transceiver.setCodecPreferences) return;
+  const h264 = codecs.filter((codec) => codec.mimeType.toLowerCase() === 'video/h264');
+  if (h264.length) {
+    transceiver.setCodecPreferences([...h264, ...codecs.filter((codec) => !h264.includes(codec))]);
   }
 }

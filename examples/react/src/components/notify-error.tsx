@@ -1,6 +1,8 @@
+import { GreenApiError } from '@green-api/whatsapp-calls';
 import { CloseRounded, Phone } from '@mui/icons-material';
 import { notification } from 'antd';
 
+import { describeError } from 'common/errors';
 import { store } from 'store';
 import 'styles/components/notify-error.css';
 
@@ -24,14 +26,14 @@ const failureStatus = (message: string) => {
 
 /** Whether the failure is the quota refusal, the one the card and the call button react to. */
 export const isQuotaError = (err: unknown) =>
-  failureStatus(err instanceof Error ? err.message : String(err)) === 466;
+  (err instanceof GreenApiError
+    ? err.status
+    : failureStatus(err instanceof Error ? err.message : String(err))) === 466;
 
 /** The quota refusal gets its own card; every other failure keeps antd's standard toast. */
-export const notifyError = (err: unknown) => {
-  const message = err instanceof Error ? err.message : String(err);
-
+export const notifyError = (err: unknown, title = 'Something went wrong') => {
   if (!isQuotaError(err)) {
-    notification.error({ message: 'Something went wrong', description: message, duration: 10 });
+    notification.error({ message: title, description: describeError(err), duration: 10 });
 
     return;
   }

@@ -1,7 +1,9 @@
 import { FC, useState } from 'react';
 
+import { SmartToy } from '@mui/icons-material';
 import { Avatar, Layout, Popover } from 'antd';
 
+import AssistantPanel from './assistant-panel';
 import Logo from './logo';
 import ProfileInfo from 'components/profile-info';
 import { useAppSelector } from 'hooks/redux';
@@ -14,12 +16,28 @@ const Header: FC = () => {
   const isAuth = useAppSelector(selectAuth);
 
   const [open, setOpen] = useState(false);
+  const [assistantOpen, setAssistantOpen] = useState(false);
 
   const { data } = useGetWaSettingsQuery(credentials, { skip: !isAuth || !credentials.idInstance });
 
   return (
     <Layout.Header className="header">
       <Logo />
+
+      {isAuth && (
+        <>
+          <button
+            className="header__assistant"
+            aria-label="Voice assistant"
+            title="Voice assistant"
+            type="button"
+            onClick={() => setAssistantOpen(true)}
+          >
+            <SmartToy sx={{ fontSize: 24 }} />
+          </button>
+          <AssistantPanel open={assistantOpen} onClose={() => setAssistantOpen(false)} />
+        </>
+      )}
 
       {isAuth && (
         <Popover
