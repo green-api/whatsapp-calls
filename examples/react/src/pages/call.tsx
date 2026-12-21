@@ -1,11 +1,20 @@
-import { FC, useEffect, useMemo, useState } from 'react';
+import { FC, useEffect, useMemo, useRef, useState } from 'react';
 
-import { CallState } from '@green-api/whatsapp-api-calls-client-js';
-import { CallEnd, Mic, MicOff } from '@mui/icons-material';
+import { CallState } from '@green-api/whatsapp-calls';
+import {
+  CallEnd,
+  Headset,
+  Mic,
+  MicOff,
+  SmartToy,
+  Videocam,
+  VideocamOff,
+} from '@mui/icons-material';
 import { Button, notification } from 'antd';
 import { Navigate } from 'react-router-dom';
 
 import { formatAddress } from 'common';
+import CallVideo from 'components/call-video';
 import CountUpTimer from 'components/count-up-timer';
 import { notifyError } from 'components/notify-error';
 import PeerAvatar from 'components/peer-avatar';
@@ -19,7 +28,21 @@ import { useGetContactsQuery } from 'services/endpoints';
 import { selectHasActiveCall } from 'store/slices/call-slice';
 import { selectCredentials } from 'store/slices/user-slice';
 import 'styles/pages/call.css';
-import { getClient, getMicrophoneState, onMicrophoneChange, setMicrophoneMuted } from 'voip';
+import {
+  acceptPeerVideo,
+  getAssistantTalking,
+  getCameraOn,
+  getClient,
+  getMicrophoneState,
+  getRemoteVideo,
+  handToAssistant,
+  onAssistantChange,
+  onMicrophoneChange,
+  onVideoChange,
+  setMicrophoneMuted,
+  takeBack,
+  turnCamera,
+} from 'voip';
 import { startRingback } from 'voip/ringing';
 
 /** Initials only make sense for a name; a bare address gets the icon instead. */
@@ -115,6 +138,93 @@ const Call: FC = () => {
     return onMicrophoneChange(setMic);
   }, []);
 
+  /** The call's video as the module sees it: re-read whenever anything about it changes. */
+  const readVideo = () => ({
+    video: Boolean(connection?.state?.video),
+    requested: Boolean(connection?.state?.videoRequested),
+    orientation: connection?.state?.videoOrientation ?? 0,
+    cameraOn: getCameraOn(),
+    remote: getRemoteVideo(),
+  });
+  const [video, setVideo] = useState(readVideo);
+  // The peer's offer to switch to video: raised when video appears while our camera is off,
+  // and put away by "Just watch", by our camera coming on, or by video going away. It is not
+  // raised again when we turn our own camera off — the peer's video simply goes on.
+  const [peerOffer, setPeerOffer] = useState(false);
+  const hadVideo = useRef(video.video);
+
+  useEffect(() => {
+    setVideo(readVideo());
+
+    return onVideoChange(() => setVideo(readVideo()));
+  }, [connection]);
+
+  useEffect(() => {
+    // The phone asking to switch is the usual way in; video simply appearing while our camera
+    // is off is the other (the call came in as video and was answered without the camera).
+    if (video.requested && !video.cameraOn) setPeerOffer(true);
+    else if (video.video && !hadVideo.current && !video.cameraOn) setPeerOffer(true);
+    else if ((!video.video && !video.requested) || video.cameraOn) setPeerOffer(false);
+    hadVideo.current = video.video;
+  }, [video.video, video.requested, video.cameraOn]);
+
+  useEffect(() => {
+    if (!connection) return;
+
+    const onCameraRefused = (event: Event) =>
+      notification.warning({
+        message: 'No access to the camera',
+        description: (event as CustomEvent<{ message: string }>).detail.message,
+      });
+
+    connection.addEventListener('camera-unavailable', onCameraRefused);
+
+    return () => connection.removeEventListener('camera-unavailable', onCameraRefused);
+  }, [connection]);
+
+  const onToggleCamera = async () => {
+    try {
+      await turnCamera(!video.cameraOn);
+    } catch (err) {
+      notifyError(err, 'Camera');
+    }
+  };
+
+  const onAcceptVideo = async () => {
+    try {
+      await acceptPeerVideo();
+    } catch (err) {
+      notifyError(err, 'Camera');
+    }
+  };
+
+  const [assistant, setAssistant] = useState(getAssistantTalking);
+
+  useEffect(() => {
+    setAssistant(getAssistantTalking());
+
+    return onAssistantChange(() => setAssistant(getAssistantTalking()));
+  }, []);
+
+  const onHandToAssistant = async () => {
+    try {
+      await handToAssistant();
+    } catch (err) {
+      notifyError(err, 'The assistant did not take the call');
+    }
+  };
+
+  const onTakeBack = async () => {
+    try {
+      await takeBack();
+    } catch (err) {
+      notifyError(err, 'Could not take the call back');
+    }
+  };
+
+  const peerVideoOffered = !assistant && peerOffer;
+  const showVideo = !assistant && (video.video || video.cameraOn);
+
   const { available: canMute, muted } = mic;
   const onToggleMute = () => setMicrophoneMuted(!muted);
 
@@ -160,47 +270,106 @@ const Call: FC = () => {
         <div className="call-card__who">
           <h1 className="call-card__name">{name || address || 'Unknown number'}</h1>
           {name && address && <div className="call-card__address">{address}</div>}
-          <div className="call-card__status">{status}</div>
+          <div className="call-card__status">{assistant ? 'Assistant is talking' : status}</div>
         </div>
 
         <div className="call-card__timer">
           <CountUpTimer />
         </div>
 
-        <div className="call-card__waves">
-          <figure className="wave">
-            <div className="wave__canvas">
-              {localMediaStream.current && (
-                <StreamVisualizer remoteStream={localMediaStream.current} />
-              )}
-            </div>
-            {/* Says why the meter is flat: a muted mic looks exactly like a broken one. */}
-            <figcaption className={`wave__label ${muted ? 'wave__label--muted' : ''}`}>
-              {muted ? 'You · muted' : 'You'}
-            </figcaption>
-          </figure>
-          <figure className="wave">
-            <div className="wave__canvas">
-              {remoteMediaStream.current && (
-                <StreamVisualizer remoteStream={remoteMediaStream.current} />
-              )}
-            </div>
-            <figcaption className="wave__label">Peer</figcaption>
-          </figure>
-        </div>
+        {peerVideoOffered && (
+          <div className="call-video-offer" role="status">
+            <span className="call-video-offer__text">
+              {video.requested ? 'The peer asks to switch to video' : 'The peer turned on video'}
+            </span>
+            <Button type="primary" onClick={onAcceptVideo}>
+              Accept
+            </Button>
+            <Button onClick={() => setPeerOffer(false)}>Just watch</Button>
+          </div>
+        )}
+
+        {showVideo && (
+          <CallVideo
+            remote={video.remote}
+            local={localMediaStream.current}
+            orientation={video.orientation}
+          />
+        )}
+
+        {!assistant && (
+          <div className="call-card__waves">
+            <figure className="wave">
+              <div className="wave__canvas">
+                {localMediaStream.current && (
+                  <StreamVisualizer remoteStream={localMediaStream.current} />
+                )}
+              </div>
+              {/* Says why the meter is flat: a muted mic looks exactly like a broken one. */}
+              <figcaption className={`wave__label ${muted ? 'wave__label--muted' : ''}`}>
+                {muted ? 'You · muted' : 'You'}
+              </figcaption>
+            </figure>
+            <figure className="wave">
+              <div className="wave__canvas">
+                {remoteMediaStream.current && (
+                  <StreamVisualizer remoteStream={remoteMediaStream.current} />
+                )}
+              </div>
+              <figcaption className="wave__label">Peer</figcaption>
+            </figure>
+          </div>
+        )}
 
         <div className="call-card__controls">
           {/* Muting is local: the track stops producing sound, and nothing is sent to the
               server about it — so the peer hears silence rather than being told. */}
-          <Button
-            onClick={onToggleMute}
-            disabled={!canMute}
-            shape="circle"
-            className={`call-card__control ${muted ? 'call-card__control--on' : ''}`}
-            aria-label={muted ? 'Unmute microphone' : 'Mute microphone'}
-            aria-pressed={muted}
-            icon={muted ? <MicOff sx={{ fontSize: 26 }} /> : <Mic sx={{ fontSize: 26 }} />}
-          />
+          {assistant ? (
+            <Button
+              onClick={onTakeBack}
+              shape="circle"
+              className="call-card__control"
+              aria-label="Take the call back"
+              title="Take the call back"
+              icon={<Headset sx={{ fontSize: 26 }} />}
+            />
+          ) : (
+            <>
+              <Button
+                onClick={onToggleMute}
+                disabled={!canMute}
+                shape="circle"
+                className={`call-card__control ${muted ? 'call-card__control--on' : ''}`}
+                aria-label={muted ? 'Unmute microphone' : 'Mute microphone'}
+                aria-pressed={muted}
+                icon={muted ? <MicOff sx={{ fontSize: 26 }} /> : <Mic sx={{ fontSize: 26 }} />}
+              />
+
+              <Button
+                onClick={onToggleCamera}
+                shape="circle"
+                className={`call-card__control ${video.cameraOn ? 'call-card__control--on' : ''}`}
+                aria-label={video.cameraOn ? 'Turn camera off' : 'Turn camera on'}
+                aria-pressed={video.cameraOn}
+                icon={
+                  video.cameraOn ? (
+                    <Videocam sx={{ fontSize: 26 }} />
+                  ) : (
+                    <VideocamOff sx={{ fontSize: 26 }} />
+                  )
+                }
+              />
+
+              <Button
+                onClick={onHandToAssistant}
+                shape="circle"
+                className="call-card__control"
+                aria-label="Hand to the assistant"
+                title="Hand to the assistant"
+                icon={<SmartToy sx={{ fontSize: 26 }} />}
+              />
+            </>
+          )}
 
           <Button
             onClick={onClickEndCall}

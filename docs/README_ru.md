@@ -89,11 +89,11 @@ npm run dev
 Библиотека работает и в сборке, и на обычной браузерной странице.
 
 ```shell
-npm i @green-api/whatsapp-api-calls-client-js
+npm i @green-api/whatsapp-calls
 ```
 
 ```javascript
-import { GreenApiVoipClient } from '@green-api/whatsapp-api-calls-client-js';
+import { GreenApiVoipClient } from '@green-api/whatsapp-calls';
 ```
 
 ## Как пользоваться
@@ -105,7 +105,7 @@ import { GreenApiVoipClient } from '@green-api/whatsapp-api-calls-client-js';
 ### Открыть соединение
 
 ```javascript
-import { GreenApiVoipClient } from '@green-api/whatsapp-api-calls-client-js';
+import { GreenApiVoipClient } from '@green-api/whatsapp-calls';
 
 const client = new GreenApiVoipClient({
   idInstance: 'your-id-instance',

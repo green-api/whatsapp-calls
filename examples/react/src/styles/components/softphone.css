@@ -138,6 +138,12 @@
   min-height: 11px;
 }
 
+.softphone__actions {
+  display: flex;
+  justify-content: center;
+  gap: var(--space-4);
+}
+
 .softphone__call.ant-btn {
   width: 64px !important;
   height: 64px !important;

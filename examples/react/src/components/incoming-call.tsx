@@ -1,7 +1,7 @@
 import { FC, useEffect, useMemo } from 'react';
 
-import { CallInfo } from '@green-api/whatsapp-api-calls-client-js';
-import { Call, CallEnd } from '@mui/icons-material';
+import { CallInfo } from '@green-api/whatsapp-calls';
+import { Call, CallEnd, SmartToy, Videocam } from '@mui/icons-material';
 import { Button } from 'antd';
 
 import { formatAddress } from 'common';
@@ -14,7 +14,11 @@ import { startRingtone } from 'voip/ringing';
 
 interface IncomingCallProps {
   info: CallInfo;
+  /** The caller is calling with video. */
+  video: boolean;
   onAccept: () => void;
+  onAcceptVideo: () => void;
+  onAssistant: () => void;
   onReject: () => void;
 }
 
@@ -37,7 +41,14 @@ const initialsOf = (label: string): string =>
  * out unbranded and could not show an avatar without throwing. A ringing phone is the most
  * important thing on screen, so it gets the screen.
  */
-const IncomingCall: FC<IncomingCallProps> = ({ info, onAccept, onReject }) => {
+const IncomingCall: FC<IncomingCallProps> = ({
+  info,
+  video,
+  onAccept,
+  onAcceptVideo,
+  onAssistant,
+  onReject,
+}) => {
   const credentials = useAppSelector(selectCredentials);
   const { data: contacts } = useGetContactsQuery(credentials, { skip: !credentials.idInstance });
 
@@ -61,7 +72,7 @@ const IncomingCall: FC<IncomingCallProps> = ({ info, onAccept, onReject }) => {
         <PeerAvatar chatId={info.wid} fallback={initialsOf(name)} size="lg" />
 
         <div className="incoming__who">
-          <div className="incoming__label">Incoming call</div>
+          <div className="incoming__label">{video ? 'Incoming video call' : 'Incoming call'}</div>
           <div className="incoming__peer">{name || address || 'Unknown number'}</div>
           {name && address && <div className="incoming__address">{address}</div>}
         </div>
@@ -75,12 +86,29 @@ const IncomingCall: FC<IncomingCallProps> = ({ info, onAccept, onReject }) => {
             icon={<CallEnd sx={{ fontSize: 26 }} />}
           />
           <Button
+            className="incoming__button incoming__button--assistant"
+            shape="circle"
+            onClick={onAssistant}
+            aria-label="Hand to the assistant"
+            title="Hand to the assistant"
+            icon={<SmartToy sx={{ fontSize: 26 }} />}
+          />
+          <Button
             className="incoming__button incoming__button--accept"
             shape="circle"
             onClick={onAccept}
             aria-label="Accept"
             icon={<Call sx={{ fontSize: 26 }} />}
           />
+          {video && (
+            <Button
+              className="incoming__button incoming__button--accept"
+              shape="circle"
+              onClick={onAcceptVideo}
+              aria-label="Accept with video"
+              icon={<Videocam sx={{ fontSize: 26 }} />}
+            />
+          )}
         </div>
       </div>
     </div>

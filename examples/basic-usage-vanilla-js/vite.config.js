@@ -16,7 +16,7 @@ export default defineConfig({
   },
   resolve: {
     alias: {
-      '@green-api/whatsapp-api-calls-client-js': resolve(__dirname, '../../src/index.ts'),
+      '@green-api/whatsapp-calls': resolve(__dirname, '../../src/index.ts'),
     },
   },
 });

@@ -34,3 +34,31 @@
   box-shadow: 0 0 0 2px var(--brand-soft), 0 0 0 3px var(--brand);
   outline: none;
 }
+
+.header__assistant {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  margin-left: auto;
+  margin-right: var(--space-3);
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.header__assistant:hover {
+  background: var(--surface-sunken);
+}
+
+/* The call center link sits next to the assistant button and takes over its push to the right. */
+.header__desk {
+  margin-right: var(--space-1);
+}
+
+.header__desk + .header__assistant {
+  margin-left: 0;
+}

@@ -21,6 +21,9 @@
     "strict": true,
     "skipLibCheck": true,
     "baseUrl": "./src",
+    "paths": {
+      "@green-api/whatsapp-calls": ["../../../src/index.ts"]
+    },
     "experimentalDecorators": true,
     "emitDecoratorMetadata": true
   },

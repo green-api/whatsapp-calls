@@ -1,3 +1,5 @@
+import { GreenApiError } from './errors';
+
 export class GreenApiRestClient {
   readonly #idInstance: string;
   readonly #apiTokenInstance: string;
@@ -33,7 +35,7 @@ export class GreenApiRestClient {
     const response = await fetch(this.buildUrl(method), init);
     if (!response.ok) {
       const text = await response.text().catch(() => '');
-      throw new Error(`${method} failed: ${response.status} ${text}`);
+      throw new GreenApiError(method, response.status, text);
     }
     if (response.status === 204) {
       return undefined as T;

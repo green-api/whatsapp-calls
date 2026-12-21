@@ -1,10 +1,18 @@
 import { FC, useCallback, useState } from 'react';
 
-import { Phone } from '@mui/icons-material';
+import { Phone, Videocam } from '@mui/icons-material';
 import { Button, List } from 'antd';
 import { useNavigate } from 'react-router-dom';
 
-import { Contact, GetContactsResponse, LID, formatAddress, pickAddress } from 'common';
+import {
+  Contact,
+  GetContactsResponse,
+  LID,
+  formatAddress,
+  hasAddress,
+  pickAddress,
+  primaryAddress,
+} from 'common';
 import { notifyError } from 'components/notify-error';
 import PeerAvatar from 'components/peer-avatar';
 import SearchForm from 'components/search-form';
@@ -29,12 +37,12 @@ const NO_CONTACTS: GetContactsResponse = [];
 const nameOf = (contact: { contactName?: string; name?: string }): string | undefined =>
   contact.contactName?.trim() || contact.name?.trim() || undefined;
 
-/** What to head the row with: the name if there is one, otherwise the number itself. */
-const displayNameOf = (contact: { contactName?: string; name?: string; id: string }): string =>
-  nameOf(contact) ?? formatAddress(contact.id);
+/** What to head the row with: the name if there is one, otherwise the address itself. */
+const displayNameOf = (contact: Contact): string =>
+  nameOf(contact) ?? formatAddress(primaryAddress(contact));
 
-/** Up to two letters for the avatar disc; a digit-only name keeps its first digits. */
-const initialsOf = (contact: { contactName?: string; name?: string; id: string }): string =>
+/** Up to two letters for the avatar disc; an address falls through to the icon. */
+const initialsOf = (contact: Contact): string =>
   displayNameOf(contact)
     .split(/\s+/)
     .slice(0, 2)
@@ -57,15 +65,17 @@ const ContactsList: FC = () => {
   const [pageSize] = useState(8);
 
   /** Dial straight from the row: the shortcut for when the number needs no checking. */
-  const callNow = async (contact: Contact) => {
+  const callNow = async (contact: Contact, video = false) => {
     try {
-      await getClient().dial(pickAddress(contact, addressing));
-      await getConnection()?.startAudioBridge();
+      await getClient().dial(pickAddress(contact, addressing), { video });
+      await getConnection()?.startBridge({ video });
 
       setHasActiveCall(true);
       navigate(`/call/${credentials.idInstance}`);
     } catch (err) {
-      notifyError(err);
+      // Nothing else reports a failure started from the list, so it is said here — a button
+      // that does nothing is read as a broken button, not as a refusal.
+      notifyError(err, video ? 'The video call did not start' : 'The call did not start');
       // Leaving the peer in the field is what makes a retry one click rather than a search.
       setActivePeer({ id: contact.id, lid: contact.lid });
     }
@@ -125,6 +135,18 @@ const ContactsList: FC = () => {
                     void callNow(item);
                   }}
                 />,
+                <Button
+                  key="video"
+                  type="primary"
+                  shape="circle"
+                  className="contact-list__call contact-list__call--video"
+                  aria-label={`Video call ${displayNameOf(item)}`}
+                  icon={<Videocam sx={{ fontSize: 16 }} />}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    void callNow(item, true);
+                  }}
+                />,
               ]}
             >
               <List.Item.Meta
@@ -138,16 +160,18 @@ const ContactsList: FC = () => {
                   <span className="contact-list__addresses">
                     {/* A nameless contact is already headed by its number — repeating it
                         underneath would say nothing twice. */}
-                    {nameOf(item) && (
+                    {nameOf(item) && hasAddress(item.id) && (
                       <span
                         className={`contact-list__id ${
-                          addressing !== LID || !item.lid ? 'contact-list__id--active' : ''
+                          addressing !== LID || !hasAddress(item.lid)
+                            ? 'contact-list__id--active'
+                            : ''
                         }`}
                       >
                         {formatAddress(item.id)}
                       </span>
                     )}
-                    {item.lid && (
+                    {hasAddress(item.lid) && (
                       <span
                         className={`contact-list__id contact-list__id--lid ${
                           addressing === LID ? 'contact-list__id--active' : ''

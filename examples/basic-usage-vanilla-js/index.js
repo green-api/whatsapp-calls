@@ -1,4 +1,4 @@
-import { GreenApiVoipClient } from '@green-api/whatsapp-api-calls-client-js';
+import { GreenApiVoipClient } from '@green-api/whatsapp-calls';
 
 import { installNetworkLogging } from './network-log.js';
 

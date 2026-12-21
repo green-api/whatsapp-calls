@@ -2,7 +2,9 @@ import {
   CallsConnection,
   GreenApiVoipClient,
   GreenApiVoipClientOptions,
-} from '@green-api/whatsapp-api-calls-client-js';
+} from '@green-api/whatsapp-calls';
+
+import { loadAssistantSettings } from 'common/assistant-settings';
 
 /**
  * The client and the calls connection for the whole app.
@@ -37,6 +39,10 @@ function publish(): void {
  */
 let localStream: MediaStream | null = null;
 let remoteStream: MediaStream | null = null;
+
+/** The peer's video, remembered like the streams: it can arrive before the call screen mounts. */
+let remoteVideo: MediaStream | null = null;
+const videoListeners = new Set<() => void>();
 
 /**
  * Whether the microphone is muted for the call in progress.
@@ -73,6 +79,145 @@ export function getConnectionStatus(): ConnectionStatus {
 /** The streams of the current call, for a component that mounted after the bridge came up. */
 export function getMediaStreams(): { local: MediaStream | null; remote: MediaStream | null } {
   return { local: localStream, remote: remoteStream };
+}
+
+/** The peer's video of the current call. */
+export function getRemoteVideo(): MediaStream | null {
+  return remoteVideo;
+}
+
+/** Whether our camera is being sent. */
+export function getCameraOn(): boolean {
+  return connection?.cameraOn ?? false;
+}
+
+/** Subscribes to anything about the call's video changing; returns the unsubscribe. */
+export function onVideoChange(listener: () => void): () => void {
+  videoListeners.add(listener);
+
+  return () => {
+    videoListeners.delete(listener);
+  };
+}
+
+function publishVideo(): void {
+  videoListeners.forEach((listener) => listener());
+}
+
+/**
+ * Our camera on or off. On: the camera goes into the bridge first and the server is told
+ * after — the server then asks the browser for a keyframe, and only a camera that is already
+ * attached can answer it. A refusal (the tariff) turns the camera off again.
+ */
+export async function turnCamera(on: boolean): Promise<void> {
+  const target = connection;
+  if (!target) return;
+
+  if (!on) {
+    await target.setCamera(false);
+    publishVideo();
+    await getClient().stopVideo();
+    return;
+  }
+
+  await target.setCamera(true);
+  publishVideo();
+  try {
+    await getClient().startVideo();
+  } catch (error) {
+    await target.setCamera(false).catch(() => undefined);
+    publishVideo();
+    throw error;
+  }
+}
+
+/**
+ * The peer switched to video: accept it and send our camera too. Accepting only lets the
+ * peer's video in — our camera is a separate step, as on a phone, so it is started after.
+ * Without a camera the peer's video is still accepted: watching beats a request left hanging.
+ * A camera the server refuses (the tariff) is switched off again, as in `turnCamera`.
+ */
+export async function acceptPeerVideo(): Promise<void> {
+  const target = connection;
+  if (!target) return;
+
+  let cameraError: unknown = null;
+  try {
+    await target.setCamera(true);
+  } catch (error) {
+    cameraError = error;
+  }
+  publishVideo();
+
+  // No switch left to accept means the call is video already; only our camera is missing.
+  await getClient()
+    .acceptVideo()
+    .catch(() => undefined);
+  if (cameraError) throw cameraError;
+
+  try {
+    await getClient().startVideo();
+  } catch (error) {
+    await target.setCamera(false).catch(() => undefined);
+    publishVideo();
+    throw error;
+  }
+}
+
+/** The assistant holds the call's sound: the browser bridge is down, the call goes on. */
+let assistantTalking = false;
+const assistantListeners = new Set<() => void>();
+
+export function getAssistantTalking(): boolean {
+  return assistantTalking;
+}
+
+/** Subscribes to the assistant taking or giving back the call; returns the unsubscribe. */
+export function onAssistantChange(listener: () => void): () => void {
+  assistantListeners.add(listener);
+
+  return () => {
+    assistantListeners.delete(listener);
+  };
+}
+
+function setAssistantTalking(value: boolean): void {
+  assistantTalking = value;
+  assistantListeners.forEach((listener) => listener());
+}
+
+/**
+ * Hands the call to the voice assistant. The browser lets go of the sound first: while it
+ * holds it, the server refuses the assistant. A ringing call is answered by the assistant.
+ */
+export async function handToAssistant(): Promise<void> {
+  const target = connection;
+  const hadBridge = Boolean(target?.hasAudioBridge);
+  const hadCamera = Boolean(target?.cameraOn);
+
+  if (hadBridge) await target?.stopAudioBridge();
+  try {
+    await getClient().assistant(loadAssistantSettings());
+  } catch (error) {
+    // The browser let go of the sound for nothing: take it back — with the camera, if it
+    // was on — or the peer hears silence and sees a frozen picture.
+    if (hadBridge) await target?.startBridge({ video: hadCamera }).catch(() => undefined);
+    throw error;
+  }
+  // The assistant has no camera: the peer is told ours is off, rather than left looking at
+  // our last frame. Taking the call back brings the sound only; the camera is a button away.
+  if (hadCamera) {
+    await getClient()
+      .stopVideo()
+      .catch(() => undefined);
+  }
+  setAssistantTalking(true);
+}
+
+/** Takes the call back from the assistant: a new bridge takes the sound over. */
+export async function takeBack(): Promise<void> {
+  await connection?.startBridge();
+  setAssistantTalking(false);
 }
 
 export interface MicrophoneState {
@@ -176,12 +321,50 @@ function rememberStreams(target: CallsConnection): void {
         track.enabled = !microphoneMuted;
       });
       publishMicrophone();
+      // The camera joins the same stream when it is switched on mid-call.
+      publishVideo();
     }
   });
 
   target.addEventListener('remote-stream-ready', (event) => {
     if (target === connection) {
       remoteStream = (event as CustomEvent<MediaStream>).detail;
+    }
+  });
+
+  // The camera was refused on a video call: the call goes on with sound, and the server is
+  // told our camera is off — otherwise the peer waits for a picture that never comes. A call
+  // still being placed cannot take the command yet, so it waits for the call to start.
+  let cameraRefused = false;
+  const dropOurVideo = () => {
+    cameraRefused = false;
+    void getClient()
+      .stopVideo()
+      .catch(() => undefined);
+  };
+  target.addEventListener('camera-unavailable', () => {
+    if (target !== connection) return;
+    if (target.state?.state === 'on-call') dropOurVideo();
+    else cameraRefused = true;
+  });
+  target.addEventListener('state', () => {
+    if (target === connection && cameraRefused && target.state?.state === 'on-call') dropOurVideo();
+  });
+  target.addEventListener('end-call', () => {
+    cameraRefused = false;
+  });
+
+  target.addEventListener('remote-video', (event) => {
+    if (target === connection) {
+      remoteVideo = (event as CustomEvent<MediaStream>).detail;
+      publishVideo();
+    }
+  });
+
+  // `video` and `videoOrientation` ride on the state frame.
+  target.addEventListener('state', () => {
+    if (target === connection) {
+      publishVideo();
     }
   });
 
@@ -193,8 +376,11 @@ function rememberStreams(target: CallsConnection): void {
     if (target === connection) {
       localStream = null;
       remoteStream = null;
+      remoteVideo = null;
       microphoneMuted = false;
       publishMicrophone();
+      publishVideo();
+      setAssistantTalking(false);
     }
   });
 }
@@ -237,7 +423,9 @@ export function closeVoip(): void {
   openedFor = '';
   localStream = null;
   remoteStream = null;
+  remoteVideo = null;
   microphoneMuted = false;
+  assistantTalking = false;
   status = { connected: false };
   publishMicrophone();
   publish();
