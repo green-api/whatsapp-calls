@@ -78,12 +78,15 @@ class FakePeer extends EventTarget {
 class FakeSocket extends EventTarget {
   public static OPEN = 1;
   public static last: FakeSocket;
+  public static instances: FakeSocket[] = [];
+  public static autoOpen = true;
   public readyState = 0;
   public sent: { type: string }[] = [];
   public constructor(public url: string) {
     super();
     FakeSocket.last = this;
-    queueMicrotask(() => this.open());
+    FakeSocket.instances.push(this);
+    if (FakeSocket.autoOpen) queueMicrotask(() => this.open());
   }
   public open() {
     this.readyState = 1;
@@ -98,6 +101,10 @@ class FakeSocket extends EventTarget {
   public close() {
     this.readyState = 3;
   }
+  public serverClose(code: number, reason: string) {
+    this.readyState = 3;
+    this.dispatchEvent(Object.assign(new Event('close'), { code, reason }));
+  }
 }
 
 const OPTIONS = { idInstance: '1101', apiTokenInstance: 't', apiUrl: 'https://api.test' };
@@ -110,6 +117,8 @@ beforeEach(() => {
     async (c: { audio?: boolean; video?: boolean }) =>
       new FakeStream([...(c.audio ? [new FakeTrack('audio')] : []), ...(c.video ? [new FakeTrack('video')] : [])]),
   );
+  FakeSocket.instances = [];
+  FakeSocket.autoOpen = true;
   vi.stubGlobal('WebSocket', FakeSocket);
   vi.stubGlobal('RTCPeerConnection', FakePeer);
   vi.stubGlobal('navigator', { mediaDevices: { getUserMedia } });
@@ -242,5 +251,127 @@ describe('CallsConnection video', () => {
     await vi.waitFor(() => expect(videoTransceiver().sender.track?.kind).toBe('video'));
     expect(connection.cameraOn).toBe(true);
     expect(offered()).toBe(true);
+  });
+});
+
+describe('CallsConnection of one call', () => {
+  const TAKEN = 'call is taken by another operator';
+
+  async function bridgeCall(options: { force?: boolean } = {}) {
+    const connection = new GreenApiVoipClient(OPTIONS).connectCalls({ callId: 'A' });
+    await tick();
+    FakeSocket.last.receive(TALKING);
+    const up = connection.startBridge(options);
+    await answerOffer();
+    await up;
+
+    return connection;
+  }
+
+  it('opens the socket of the given call', () => {
+    const connection = new GreenApiVoipClient(OPTIONS).connectCalls({ callId: 'A B' });
+
+    expect(FakeSocket.last.url).toBe('wss://api.test/waInstance1101/callsRtc/t?callId=A%20B');
+    expect(connection.callId).toBe('A B');
+  });
+
+  it('asks for the leg with force', async () => {
+    await bridgeCall({ force: true });
+
+    expect(FakeSocket.last.sent.find((f) => f.type === 'offer')).toMatchObject({ force: true });
+  });
+
+  it('an offer without force carries no force', async () => {
+    await bridgeCall();
+
+    expect(FakeSocket.last.sent.find((f) => f.type === 'offer')).not.toHaveProperty('force');
+  });
+
+  it('says taken once and does not reconnect when another operator takes the call', async () => {
+    const connection = await bridgeCall();
+    const taken = vi.fn();
+    const ended = vi.fn();
+    const failed = vi.fn();
+    connection.addEventListener('taken', taken);
+    connection.addEventListener('end-call', ended);
+    connection.addEventListener('error', failed);
+
+    FakeSocket.last.receive({ type: 'error', message: TAKEN });
+    FakeSocket.last.serverClose(4409, TAKEN);
+    await new Promise((r) => setTimeout(r, 700));
+
+    expect(taken).toHaveBeenCalledTimes(1);
+    expect(taken.mock.calls[0][0].detail).toEqual({ callId: 'A' });
+    expect(ended).not.toHaveBeenCalled();
+    expect(failed).not.toHaveBeenCalled();
+    expect(FakeSocket.instances).toHaveLength(1);
+    expect(connection.hasAudioBridge).toBe(false);
+  });
+
+  it('says taken when the close comes before the error frame', async () => {
+    const connection = await bridgeCall();
+    const taken = vi.fn();
+    connection.addEventListener('taken', taken);
+
+    FakeSocket.last.serverClose(4409, '');
+
+    expect(taken).toHaveBeenCalledTimes(1);
+  });
+
+  it('says taken when an offer meets a held leg', async () => {
+    const connection = new GreenApiVoipClient(OPTIONS).connectCalls({ callId: 'A' });
+    await tick();
+    FakeSocket.last.receive(TALKING);
+    const taken = vi.fn();
+    connection.addEventListener('taken', taken);
+
+    const up = connection.startBridge();
+    await vi.waitFor(() => expect(offered()).toBe(true));
+    FakeSocket.last.receive({ type: 'error', message: 'call is held by another operator' });
+
+    await expect(up).rejects.toThrow('call is held by another operator');
+    expect(taken).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('CallsConnection review fixes', () => {
+  it('keeps the main socket when its leg goes to another operator', async () => {
+    const connection = await bridge();
+    const taken = vi.fn();
+    const failed = vi.fn();
+    connection.addEventListener('taken', taken);
+    connection.addEventListener('error', failed);
+
+    FakeSocket.last.receive({ type: 'error', message: 'call is taken by another operator' });
+
+    expect(taken).not.toHaveBeenCalled();
+    expect(failed).toHaveBeenCalledTimes(1);
+    expect(FakeSocket.last.readyState).toBe(1);
+    expect(connection.hasAudioBridge).toBe(false);
+  });
+
+  it('waits for the socket to open before it sends the offer', async () => {
+    FakeSocket.autoOpen = false;
+    const connection = new GreenApiVoipClient(OPTIONS).connectCalls({ callId: 'A' });
+    const up = connection.startBridge();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(FakeSocket.last.sent).toHaveLength(0);
+
+    FakeSocket.last.open();
+    await answerOffer();
+    await up;
+
+    expect(connection.hasAudioBridge).toBe(true);
+  });
+
+  it('close settles a bridge that is still being negotiated', async () => {
+    const connection = new GreenApiVoipClient(OPTIONS).connectCalls({ callId: 'A' });
+    await tick();
+    const up = connection.startBridge();
+    await vi.waitFor(() => expect(offered()).toBe(true));
+
+    connection.close();
+
+    await expect(up).rejects.toThrow();
   });
 });

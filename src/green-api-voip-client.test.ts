@@ -82,3 +82,73 @@ describe('GreenApiVoipClient', () => {
     expect(error.reason).toBe('Bad Gateway');
   });
 });
+
+describe('GreenApiVoipClient call center', () => {
+  const client = () => new GreenApiVoipClient(OPTIONS);
+
+  it('lists the calls of a busy instance', async () => {
+    const fetchMock = respond(
+      200,
+      JSON.stringify({
+        state: 'on-call',
+        calls: [
+          {
+            callId: 'A',
+            state: 'on-call',
+            direction: 'incoming',
+            wid: '79001234567@c.us',
+            leg: 'operator',
+            startedAt: 1765864800,
+          },
+        ],
+      }),
+    );
+
+    const calls = await client().listCalls();
+
+    expect(calls.map((call) => call.callId)).toEqual(['A']);
+    expect(sent(fetchMock).url).toBe('https://api.test/waInstance1101/callsState/tok');
+  });
+
+  it('lists no calls when the instance is idle', async () => {
+    respond(200, '{"state":"idle"}');
+
+    expect(await client().listCalls()).toEqual([]);
+  });
+
+  it.each(['accept', 'reject', 'hangUp'] as const)('%s sends the callId it is given', async (method) => {
+    const fetchMock = respond(200, '{"callId":"B"}');
+
+    await client()[method]('B');
+
+    expect(sent(fetchMock).body).toEqual({ callId: 'B' });
+  });
+
+  it('accept without a callId sends no body, as before', async () => {
+    const fetchMock = respond(200, '{"callId":"C"}');
+
+    await client().accept();
+
+    expect(sent(fetchMock).body).toBeUndefined();
+  });
+
+  it.each([
+    ['startVideo', 'start'],
+    ['acceptVideo', 'accept'],
+    ['stopVideo', 'stop'],
+  ] as const)('%s sends the action and the callId', async (method, action) => {
+    const fetchMock = respond(200, '{"callId":"B"}');
+
+    await client()[method]('B');
+
+    expect(sent(fetchMock).body).toEqual({ action, callId: 'B' });
+  });
+
+  it('assistant sends the callId with the overrides', async () => {
+    const fetchMock = respond(200, '{"callId":"B"}');
+
+    await client().assistant({ callId: 'B', voice: 'alloy', model: '' });
+
+    expect(sent(fetchMock).body).toEqual({ callId: 'B', voice: 'alloy' });
+  });
+});

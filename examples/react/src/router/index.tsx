@@ -5,6 +5,7 @@ import AuthLayout from 'components/layouts/auth-layout';
 import BaseLayout from 'components/layouts/base-layout';
 import Auth from 'pages/auth';
 import Call from 'pages/call';
+import Desk from 'pages/desk';
 import Main from 'pages/main';
 
 const routerConfig = [
@@ -22,6 +23,7 @@ const routerConfig = [
     children: [
       { path: Routes.MAIN, element: <Main /> },
       { path: Routes.CALL, element: <Call /> },
+      { path: Routes.DESK, element: <Desk /> },
     ],
   },
   {

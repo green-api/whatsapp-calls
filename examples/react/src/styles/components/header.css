@@ -53,3 +53,12 @@
 .header__assistant:hover {
   background: var(--surface-sunken);
 }
+
+/* The call center link sits next to the assistant button and takes over its push to the right. */
+.header__desk {
+  margin-right: var(--space-1);
+}
+
+.header__desk + .header__assistant {
+  margin-left: 0;
+}

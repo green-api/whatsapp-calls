@@ -2,6 +2,14 @@ import { ReconnectingSocket } from './reconnecting-socket';
 import { GreenApiRestClient } from './rest-client';
 import { CallInfo, CallState, CallStateKind } from './types';
 
+const LEG_TAKEN_CLOSE_CODE = 4409;
+const LEG_TAKEN_MESSAGES: ReadonlySet<string> = new Set([
+  'call is held by another operator',
+  'call is taken by another operator',
+]);
+
+const OPEN_TIMEOUT_MS = 10_000;
+
 const CALL_STATE_KINDS: ReadonlySet<CallStateKind> = new Set(['inc-call', 'out-call', 'on-call']);
 
 function isCallState(kind: CallStateKind): boolean {
@@ -32,6 +40,11 @@ export interface CallsConnectionEventMap {
   /** The camera could not be opened; the call goes on with sound only. */
   'camera-unavailable': CustomEvent<{ message: string }>;
   error: CustomEvent<{ message: string }>;
+  /**
+   * Another operator holds this call's sound: our bridge is closed and the socket will not
+   * reconnect. The call goes on with them. Take it back with a new connection and `force`.
+   */
+  taken: CustomEvent<{ callId?: string }>;
 }
 
 export interface CallsConnection extends EventTarget {
@@ -82,10 +95,18 @@ export class CallsConnection extends EventTarget {
   /** The error frame has already told the listener why the server is closing the socket. */
   #refusalReported = false;
 
-  public constructor(rest: GreenApiRestClient) {
+  /** The leg went to another operator; said once, after that the connection is done. */
+  #taken = false;
+  readonly #callId: string | undefined;
+
+  public constructor(rest: GreenApiRestClient, callId?: string) {
     super();
     this.#rest = rest;
-    this.#socket = new ReconnectingSocket(rest.buildWsUrl('callsRtc'));
+    this.#callId = callId;
+    const url = rest.buildWsUrl('callsRtc');
+    this.#socket = new ReconnectingSocket(
+      callId === undefined ? url : `${url}?callId=${encodeURIComponent(callId)}`,
+    );
     this.#socket.addEventListener('connect', () => this.dispatchEvent(new CustomEvent('connect')));
     this.#socket.addEventListener('disconnect', (event) =>
       this.#onSocketDisconnect(event.detail.reason, event.detail.code, event.detail.permanent),
@@ -94,6 +115,11 @@ export class CallsConnection extends EventTarget {
       'message',
       (event) => void this.#onMessage(event.detail as RtcMessage),
     );
+  }
+
+  /** The call this connection is bound to; undefined for the instance's main call. */
+  public get callId(): string | undefined {
+    return this.#callId;
   }
 
   public get state(): CallState | null {
@@ -114,14 +140,17 @@ export class CallsConnection extends EventTarget {
     return this.startBridge();
   }
 
-  /** Raises the WebRTC bridge for the current call; `video` sends the camera from the start. */
-  public startBridge(options: { video?: boolean } = {}): Promise<void> {
+  /**
+   * Raises the WebRTC bridge for the current call; `video` sends the camera from the start,
+   * `force` takes the call's sound from another operator.
+   */
+  public startBridge(options: { video?: boolean; force?: boolean } = {}): Promise<void> {
     if (this.#peerConnection || this.#pendingBridge) {
       return Promise.reject(new Error('Audio bridge already starting or active'));
     }
     return new Promise<void>((resolve, reject) => {
       this.#pendingBridge = { resolve, reject };
-      this.#startBridgeInternal(Boolean(options.video)).catch((error: unknown) => {
+      this.#startBridgeInternal(Boolean(options.video), Boolean(options.force)).catch((error: unknown) => {
         if (!this.#pendingBridge) return;
         this.#pendingBridge = null;
         this.#teardownBridge(false);
@@ -167,11 +196,14 @@ export class CallsConnection extends EventTarget {
 
   public close(): void {
     this.#resumePending = false;
+    const pending = this.#pendingBridge;
+    this.#pendingBridge = null;
     this.#teardownBridge(false);
+    pending?.reject(new Error('Connection closed'));
     this.#socket.close();
   }
 
-  async #startBridgeInternal(video: boolean): Promise<void> {
+  async #startBridgeInternal(video: boolean, force = false): Promise<void> {
     const localStream = await this.#openMedia(video);
     this.#localStream = localStream;
     this.dispatchEvent(new CustomEvent('local-stream-ready', { detail: localStream }));
@@ -210,7 +242,8 @@ export class CallsConnection extends EventTarget {
 
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
-    this.#socket.send({ type: 'offer', offer });
+    await this.#whenOpen();
+    this.#socket.send(force ? { type: 'offer', offer, force: true } : { type: 'offer', offer });
   }
 
   /** Microphone, plus the camera when asked; a refused camera leaves the call with sound. */
@@ -266,6 +299,15 @@ export class CallsConnection extends EventTarget {
         }
         return;
       case 'error': {
+        if (LEG_TAKEN_MESSAGES.has(message.message)) {
+          // A call socket is done once its leg is gone; the main socket carries the
+          // instance's state and stays, only its bridge is dead.
+          if (this.#callId !== undefined) {
+            this.#onTaken(message.message);
+            return;
+          }
+          if (!this.#pendingBridge) this.#teardownBridge(false);
+        }
         if (this.#pendingBridge) {
           const pending = this.#pendingBridge;
           this.#pendingBridge = null;
@@ -330,7 +372,42 @@ export class CallsConnection extends EventTarget {
     }
   }
 
+  /** A fresh socket may still be opening when the offer is ready. */
+  #whenOpen(): Promise<void> {
+    if (this.#socket.open) return Promise.resolve();
+
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.#socket.removeEventListener('connect', onConnect);
+        reject(new Error('The calls socket did not open'));
+      }, OPEN_TIMEOUT_MS);
+      const onConnect = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      this.#socket.addEventListener('connect', onConnect, { once: true });
+    });
+  }
+
+  #onTaken(message: string): void {
+    if (this.#taken) return;
+    this.#taken = true;
+    this.#resumePending = false;
+    this.#wantCamera = false;
+    const pending = this.#pendingBridge;
+    this.#pendingBridge = null;
+    this.#teardownBridge(false);
+    this.#state = null;
+    this.#socket.close();
+    this.dispatchEvent(new CustomEvent('taken', { detail: { callId: this.#callId } }));
+    pending?.reject(new Error(message));
+  }
+
   #onSocketDisconnect(reason: string, code?: number, permanent?: boolean): void {
+    if (code === LEG_TAKEN_CLOSE_CODE) {
+      this.#onTaken(reason || 'call is taken by another operator');
+      return;
+    }
     const prevKind = this.#state?.state;
     if (prevKind && isCallState(prevKind)) {
       // The old bridge is dead along with the socket anyway (the server tears the agent's
